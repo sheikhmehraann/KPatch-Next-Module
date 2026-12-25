@@ -12,20 +12,10 @@ fi
 
 cp "$MODPATH/module.prop" "$MODPATH/module.prop.bak"
 
-if [ -d "$MODPATH/kpm" ]; then
-    for kpm_file in "$MODPATH/kpm"/*.kpm; do
-        [ -f "$kpm_file" ] || continue
-        kpm_name=$(basename "$kpm_file" .kpm)
-        mkdir -p "/data/adb/kp-next/kpm/$kpm_name"
-        cp -f "$kpm_file" "/data/adb/kp-next/kpm/$kpm_name/$kpm_name.kpm"
-    done
-fi
-
 if [ -d "$MODDIR" ]; then
-    mkdir -p "$MODDIR/webroot" "$MODDIR/bin" "$MODDIR/patch" "$MODDIR/kpm"
-    rm -rf "$MODDIR/webroot"/* "$MODDIR/bin"/* "$MODDIR/patch"/*
+    mkdir -p "$MODDIR/webroot" "$MODDIR/bin" "$MODDIR/patch"
+    rm -rf "$MODDIR/webroot"/* "$MODDIR/bin"/* "$MODDIR/patch"/* "$MODDIR/kpm"
     cp -Lrf "$MODPATH/webroot"/* "$MODDIR/webroot/"
     cp -Lrf "$MODPATH/bin"/* "$MODDIR/bin/"
     cp -Lrf "$MODPATH/patch"/* "$MODDIR/patch/"
-    [ -d "$MODPATH/kpm" ] && cp -Lrf "$MODPATH/kpm"/* "$MODDIR/kpm/"
 fi
