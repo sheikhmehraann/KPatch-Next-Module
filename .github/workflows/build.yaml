@@ -43,6 +43,7 @@ jobs:
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
         run: |
+          cargo test
           cargo build --release --target aarch64-unknown-linux-musl
           mkdir -p ../module/bin
           cp target/aarch64-unknown-linux-musl/release/kpatch ../module/bin/kpatch

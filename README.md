@@ -1,6 +1,6 @@
 # KPatch-Next-Module
 
-Standalone KernelPatch (`0xd09`) KPM loader and boot image patcher for KernelSU.
+Standalone KernelPatch (`0xd09`) KPM loader and boot image patcher for KernelSU, rewritten in Rust by `sheikhmehraann`.
 
 ## Structure
 
@@ -13,3 +13,10 @@ Standalone KernelPatch (`0xd09`) KPM loader and boot image patcher for KernelSU.
 ## Build
 
 All binaries and module archives are built via GitHub Actions (`.github/workflows/build.yaml`).
+
+## Credits
+
+- `bmax121` — [KernelPatch](https://github.com/bmax121/KernelPatch)
+- `rifsxd` — [KPatch-Next](https://github.com/KernelSU-Next/KPatch-Next)
+- `KOWX712` — [KPatch-Next-Module](https://github.com/KernelSU-Next/KPatch-Next-Module) WebUI
+- `topjohnwu` — [Magisk](https://github.com/topjohnwu/Magisk) (`magiskboot`)

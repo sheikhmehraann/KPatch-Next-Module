@@ -295,15 +295,30 @@ fn find_counterpart_slot(bootimage: &Path) -> Option<PathBuf> {
 }
 
 fn find_block(name: &str) -> Option<PathBuf> {
-    let roots = [
-        "/dev/block/by-name",
-        "/dev/block/bootdevice/by-name",
-        "/dev/block/platform",
-    ];
-    for root in roots {
+    for root in ["/dev/block/by-name", "/dev/block/bootdevice/by-name"] {
         let candidate = Path::new(root).join(name);
         if candidate.exists() {
             return Some(candidate);
+        }
+    }
+    find_block_recursive(Path::new("/dev/block/platform"), name, 4)
+}
+
+fn find_block_recursive(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    if depth == 0 || !dir.is_dir() {
+        return None;
+    }
+    let direct = dir.join(name);
+    if direct.exists() {
+        return Some(direct);
+    }
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            if let Some(found) = find_block_recursive(&p, name, depth - 1) {
+                return Some(found);
+            }
         }
     }
     None
