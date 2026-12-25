@@ -272,3 +272,16 @@ fn set_prop(file: &Path, key: &str, value: &str) -> Result<(), String> {
     out.push('\n');
     fs::write(file, out).map_err(|e| format!("failed to write {}: {}", file.display(), e))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_uid_prefers_matching_uid() {
+        let list = "com.a 10123 0 /data/user/0/com.a\ncom.b 10200 0 /data/user/0/com.b\n";
+        assert_eq!(find_package_uid(list, "com.a", "10123"), Some(10123));
+        assert_eq!(find_package_uid(list, "com.b", "99999"), Some(10200));
+        assert_eq!(find_package_uid(list, "com.c", ""), None);
+    }
+}
