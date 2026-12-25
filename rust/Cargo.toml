@@ -1,0 +1,27 @@
+[package]
+name = "kpatch-next"
+version = "0.13.9"
+edition = "2021"
+license = "GPL-2.0"
+
+[lib]
+name = "kpatch_next"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kpatch"
+path = "src/bin/kpatch.rs"
+
+[[bin]]
+name = "kpctl"
+path = "src/bin/kpctl.rs"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

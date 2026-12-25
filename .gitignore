@@ -1,0 +1,11 @@
+/out/
+/rust/target/
+/webui/node_modules/
+/module/webroot/
+/module/bin/kpatch
+/module/bin/kptools
+/module/bin/kpctl
+/module/bin/magiskboot
+/module/bin/busybox
+*.orig
+*.rej

@@ -1,0 +1,7 @@
+** text eol=lf
+
+/module/bin/** binary
+*.kpm binary
+*.png binary
+*.zip binary
+*.img binary
