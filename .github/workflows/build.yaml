@@ -49,7 +49,7 @@ jobs:
         run: |
           mkdir -p module/bin
           TAG="${{ env['kpatch-next'] }}"
-          ARGS=("-R" "KernelSU-Next/KPatch-Next" "-p" "kptools-android" "-D" "module/bin")
+          ARGS=("-R" "bmax121/KernelPatch" "-p" "kptools-android" "-D" "module/bin")
           if [ "$TAG" != "latest" ]; then
             gh release download "$TAG" "${ARGS[@]}"
           else
