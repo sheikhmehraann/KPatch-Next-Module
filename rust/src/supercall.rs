@@ -208,17 +208,33 @@ pub fn kpm_unload(name: &str) -> Result<(), String> {
 }
 
 pub fn kpm_control(name: &str, ctl_args: &str) -> Result<String, String> {
+    if name.is_empty() || ctl_args.is_empty() {
+        return Err("module name and control args must not be empty".to_string());
+    }
     let c_name = CString::new(name).map_err(|_| "invalid module name".to_string())?;
     let c_args = CString::new(ctl_args).map_err(|_| "invalid control args".to_string())?;
     let mut out = vec![0u8; 4096];
-    raw_call(
-        CMD_KPM_CONTROL,
-        c_name.as_ptr() as libc::c_long,
-        c_args.as_ptr() as libc::c_long,
-        out.as_mut_ptr() as libc::c_long,
-        out.len() as libc::c_long,
-    )?;
-    Ok(read_c_buf(&out))
+    let encoded = encode_cmd(cached_kpver(), CMD_KPM_CONTROL);
+    let rc = unsafe {
+        libc::syscall(
+            SYS_TRUNCATE,
+            0i64,
+            encoded,
+            c_name.as_ptr() as libc::c_long,
+            c_args.as_ptr() as libc::c_long,
+            out.as_mut_ptr() as libc::c_long,
+            out.len() as libc::c_long,
+        )
+    };
+    let msg = read_c_buf(&out);
+    if rc < 0 {
+        let err = io::Error::last_os_error();
+        if !msg.is_empty() {
+            return Err(format!("kpm ctl0 failed ({}): {}", err, msg));
+        }
+        return Err(format!("supercall 0x{:x} failed: {} ({})", CMD_KPM_CONTROL, rc, err));
+    }
+    Ok(msg)
 }
 
 pub fn kpm_num() -> Result<i64, String> {

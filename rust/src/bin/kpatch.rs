@@ -133,8 +133,11 @@ fn handle_kpm(args: &[String]) -> Result<(), String> {
         }
         "ctl0" => {
             let name = args.get(1).ok_or("Usage: kpatch kpm ctl0 <name> <args>")?;
-            let ctl_args = args.get(2).ok_or("Usage: kpatch kpm ctl0 <name> <args>")?;
-            let out = supercall::kpm_control(name, ctl_args)?;
+            if args.len() < 3 {
+                return Err("Usage: kpatch kpm ctl0 <name> <args>".to_string());
+            }
+            let ctl_args = args[2..].join(" ");
+            let out = supercall::kpm_control(name, &ctl_args)?;
             if !out.is_empty() {
                 print!("{}", out);
                 if !out.ends_with('\n') {
