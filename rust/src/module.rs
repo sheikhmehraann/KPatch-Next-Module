@@ -1,5 +1,6 @@
-use crate::supercall;
-use std::fs;
+use crate::supercall::{self, HelloKind};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
@@ -13,13 +14,18 @@ pub fn run_service(moddir_override: Option<&Path>) -> Result<(), String> {
     let moddir = moddir_override.unwrap_or_else(|| Path::new(MODDIR));
     let kpn = Path::new(KPNDIR);
 
-    if supercall::hello().is_err() {
+    let Ok(kind) = supercall::hello_kind() else {
         let _ = fs::write(moddir.join("unresolved"), b"");
         return Ok(());
+    };
+
+    let _ = fs::remove_file(moddir.join("unresolved"));
+    load_all_kpms(&kpn.join("kpm"), &kpn.join("kpm.log"));
+
+    if kind == HelloKind::KPatchNext {
+        apply_rehook(&kpn.join("rehook"));
     }
 
-    load_all_kpms(&kpn.join("kpm"));
-    apply_rehook(&kpn.join("rehook"));
     wait_boot_completed();
     apply_package_exclusions(&kpn.join("package_config"));
 
@@ -34,26 +40,42 @@ pub fn run_status(moddir_override: Option<&Path>) -> Result<(), String> {
 
     wait_boot_completed();
 
-    let description = match supercall::hello() {
-        Ok(_) => {
+    let description = match supercall::hello_kind() {
+        Ok(kind) => {
             let count = supercall::kpm_num()
                 .ok()
                 .filter(|&n| n >= 0)
                 .or_else(|| {
-                    supercall::kpm_list().ok().map(|s| {
-                        s.lines().filter(|l| !l.trim().is_empty()).count() as i64
-                    })
+                    supercall::kpm_list()
+                        .ok()
+                        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as i64)
                 })
                 .unwrap_or(0);
 
-            let rehook = match supercall::rehook_status() {
-                Ok(0) => "disabled",
-                Ok(1) => "enabled",
-                Ok(2) => "minimal",
-                _ => "enabled",
-            };
-
-            format!("Status: active | kpmodule: {} | rehook: {}", count, rehook)
+            match kind {
+                HelloKind::KPatchNext => {
+                    let rehook = match supercall::rehook_status() {
+                        Ok(0) => "disabled",
+                        Ok(1) => "enabled",
+                        Ok(2) => "minimal",
+                        _ => "unknown",
+                    };
+                    format!("Status: active | kpmodule: {} | rehook: {}", count, rehook)
+                }
+                HelloKind::KernelPatch => {
+                    let ver = supercall::kp_version()
+                        .map(|v| {
+                            format!(
+                                "{}.{}.{}",
+                                (v >> 16) & 0xff,
+                                (v >> 8) & 0xff,
+                                v & 0xff
+                            )
+                        })
+                        .unwrap_or_else(|_| "unknown".to_string());
+                    format!("Status: active | kpver: {} | kpmodule: {}", ver, count)
+                }
+            }
         }
         Err(_) => "Status: inactive | info: kernel not patched yet".to_string(),
     };
@@ -65,46 +87,51 @@ pub fn run_status(moddir_override: Option<&Path>) -> Result<(), String> {
 }
 
 pub fn run_action() -> Result<(), String> {
-    let has_webui = Command::new("pm")
-        .args(["path", "io.github.a13e300.ksuwebui"])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
+    let webui_apps = [
+        ("io.github.a13e300.ksuwebui", "io.github.a13e300.ksuwebui/.WebUIActivity"),
+        ("com.dergoogler.mmrl.wx", "com.dergoogler.mmrl.wx/.ui.activity.webui.WebUIActivity"),
+    ];
 
-    if has_webui {
-        println!("- Launching WebUI in KSUWebUIStandalone...");
-        let status = Command::new("am")
-            .args([
-                "start",
-                "-n",
-                "io.github.a13e300.ksuwebui/.WebUIActivity",
-                "-e",
-                "id",
-                "KPatch-Next",
-            ])
-            .status()
-            .map_err(|e| format!("am start failed: {}", e))?;
-        if !status.success() {
-            return Err("failed to start KSUWebUIStandalone".to_string());
+    for (pkg, activity) in webui_apps {
+        let installed = Command::new("pm")
+            .args(["path", pkg])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if installed {
+            println!("- Launching WebUI in {}...", pkg);
+            let status = Command::new("am")
+                .args(["start", "-n", activity, "-e", "id", "KPatch-Next"])
+                .status()
+                .map_err(|e| format!("am start failed: {}", e))?;
+            if status.success() {
+                println!("- WebUI launched successfully.");
+                return Ok(());
+            }
         }
-        println!("- WebUI launched successfully.");
-    } else {
-        println!("! No WebUI app found");
-        sleep(Duration::from_secs(2));
-        let _ = Command::new("am")
-            .args([
-                "start",
-                "-a",
-                "android.intent.action.VIEW",
-                "-d",
-                "https://github.com/KOWX712/KsuWebUIStandalone/releases",
-            ])
-            .status();
     }
+
+    println!("! No WebUI app found");
+    sleep(Duration::from_secs(2));
+    let _ = Command::new("am")
+        .args([
+            "start",
+            "-a",
+            "android.intent.action.VIEW",
+            "-d",
+            "https://github.com/KOWX712/KsuWebUIStandalone/releases",
+        ])
+        .status();
     Ok(())
 }
 
-fn load_all_kpms(kpm_dir: &Path) {
+fn append_log(log_path: &Path, line: &str) {
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
+        let _ = writeln!(f, "{}", line);
+    }
+}
+
+fn load_all_kpms(kpm_dir: &Path, log_path: &Path) {
     let mut targets: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     if let Ok(entries) = fs::read_dir(kpm_dir) {
         for entry in entries.flatten() {
@@ -122,6 +149,8 @@ fn load_all_kpms(kpm_dir: &Path) {
         }
     }
 
+    targets.sort_by(|a, b| a.0.cmp(&b.0));
+
     for (kpm_path, dir_opt) in targets {
         let Ok(meta) = fs::metadata(&kpm_path) else {
             continue;
@@ -136,7 +165,9 @@ fn load_all_kpms(kpm_dir: &Path) {
             .unwrap_or_default();
 
         let disabled = match &dir_opt {
-            Some(d) => d.join("disable").exists() || kpm_dir.join(format!("{}.disable", stem)).exists(),
+            Some(d) => {
+                d.join("disable").exists() || kpm_dir.join(format!("{}.disable", stem)).exists()
+            }
             None => kpm_dir.join(format!("{}.disable", stem)).exists(),
         };
         if disabled {
@@ -151,9 +182,8 @@ fn load_all_kpms(kpm_dir: &Path) {
         };
 
         let path_str = kpm_path.to_string_lossy();
-        let res = supercall::kpm_load(&path_str, args.as_deref().map(str::trim));
-        if res.is_err() {
-            let _ = fs::remove_file(&kpm_path);
+        if let Err(err) = supercall::kpm_load(&path_str, args.as_deref().map(str::trim)) {
+            append_log(log_path, &format!("{}: {}", path_str, err));
         }
     }
 }
@@ -194,7 +224,11 @@ pub fn getprop(name: &str) -> Option<String> {
         return None;
     }
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if s.is_empty() { None } else { Some(s) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 fn apply_package_exclusions(config_path: &Path) {

@@ -36,12 +36,18 @@ function parseIni(str) {
     return result;
 }
 
-async function getInstalledVersion() {
-    if (import.meta.env.DEV) return uInt2String('c06');
+async function getInstalledStatus() {
+    if (import.meta.env.DEV) return { hello: 'hello1158', version: uInt2String('e00') };
     const working = await exec(`kpatch hello`, { env: { PATH: `${modDir}/bin` } });
-    if (working.stdout.trim() === '') return null;
+    const hello = working.stdout.trim();
+    if (working.errno !== 0 || !hello) return null;
     const version = await exec(`kpatch kpver`, { env: { PATH: `${modDir}/bin` } });
-    return uInt2String(version.stdout.trim());
+    return { hello, version: uInt2String(version.stdout.trim()) };
+}
+
+async function getInstalledVersion() {
+    const status = await getInstalledStatus();
+    return status ? status.version : null;
 }
 
 let bootSlot = '';
@@ -329,7 +335,7 @@ function patch(type) {
         // New kpm
         newExtras.forEach(extra => {
             args.push('-M', `${modDir}/tmp/${extra.fileName}`);
-            if (extra.args) args.push('-A', escapeShell(extra.args));
+            if (extra.args) args.push('-A', extra.args);
             if (extra.event) args.push('-V', extra.event);
             args.push('-T', 'kpm');
         });
@@ -337,7 +343,7 @@ function patch(type) {
         // Embeded kpm
         existedExtras.forEach(extra => {
             args.push('-E', extra.name);
-            if (extra.args) args.push('-A', escapeShell(extra.args));
+            if (extra.args) args.push('-A', extra.args);
             if (extra.event) args.push('-V', extra.event);
             args.push('-T', 'kpm');
         });
@@ -370,4 +376,4 @@ function patch(type) {
     });
 }
 
-export { getKpimgInfo, extractAndParseBootimg, getInstalledVersion, patch, embedKPM }
+export { getKpimgInfo, extractAndParseBootimg, getInstalledStatus, getInstalledVersion, patch, embedKPM }

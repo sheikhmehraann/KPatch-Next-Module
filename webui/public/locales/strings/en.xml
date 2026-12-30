@@ -38,7 +38,7 @@
     <string name="label_flash_to_device">Flash to Device</string>
     <!-- Status -->
     <string name="status_not_installed">Not installed</string>
-    <string name="status_working">Working 😋</string>
+    <string name="status_working">Active</string>
     <string name="status_loading">Loading...</string>
     <!-- Info -->
     <string name="info_kernel_version">Kernel version</string>

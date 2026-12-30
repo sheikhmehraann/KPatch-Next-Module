@@ -218,7 +218,11 @@ async function renderAppList() {
                     saveTimeout = setTimeout(() => {
                         saveExcludedList(excludedApps);
                     }, 500);
-                    exec(`kpatch exclude_set ${realUid} ${isSelected ? 1 : 0}`, { env: { PATH: `${modDir}/bin` } });
+                    const flag = isSelected ? 1 : 0;
+                    exec(`kpatch exclude_set ${app.uid} ${flag}`, { env: { PATH: `${modDir}/bin` } });
+                    if (app.uid !== realUid) {
+                        exec(`kpatch exclude_set ${realUid} ${flag}`, { env: { PATH: `${modDir}/bin` } });
+                    }
                 });
 
                 appItemMap.set(appKey, item);

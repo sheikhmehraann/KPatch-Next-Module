@@ -210,7 +210,8 @@ body {
 .card {
     width: 100%;
     border-radius: 20px;
-    background-color: var(--md-sys-color-tonal-surface);
+    background-color: var(--md-sys-color-surface-container-low);
+    border: 1px solid var(--md-sys-color-outline-variant);
     padding: 20px;
     box-sizing: border-box;
     user-select: none;
@@ -224,7 +225,8 @@ body {
 .switch-card {
     width: 100%;
     border-radius: 20px;
-    background-color: var(--md-sys-color-tonal-surface);
+    background-color: var(--md-sys-color-surface-container-low);
+    border: 1px solid var(--md-sys-color-outline-variant);
     word-wrap: break-word;
     position: relative;
 }
@@ -258,6 +260,7 @@ body {
     gap: 16px;
     align-items: center;
     background-color: var(--md-sys-color-primary);
+    border-color: transparent;
     color: var(--md-sys-color-on-primary);
     position: relative;
     overflow: hidden;

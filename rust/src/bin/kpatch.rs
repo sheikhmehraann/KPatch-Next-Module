@@ -9,6 +9,8 @@ fn print_usage() {
          \thello\n\
          \tkpver\n\
          \tkver\n\
+         \tklog <msg>\n\
+         \tbootlog\n\
          \tkpm <load|unload|ctl0|num|list|info> ...\n\
          \trehook <enable|disable|minimal|0|1|2>\n\
          \trehook_status\n\
@@ -49,9 +51,16 @@ fn run() -> Result<(), String> {
             println!("0x{:x}", v);
             Ok(())
         }
+        "klog" => {
+            let msg = args.get(2).ok_or("Usage: kpatch klog <msg>")?;
+            supercall::klog(msg)
+        }
+        "bootlog" => supercall::bootlog(),
         "kpm" => handle_kpm(&args[2..]),
         "rehook" => {
-            let mode_str = args.get(2).ok_or("Usage: kpatch rehook <enable|disable|0|1|2>")?;
+            let mode_str = args
+                .get(2)
+                .ok_or("Usage: kpatch rehook <enable|disable|minimal|0|1|2>")?;
             let mode = match mode_str.as_str() {
                 "disable" | "0" => 0,
                 "enable" | "1" => 1,
