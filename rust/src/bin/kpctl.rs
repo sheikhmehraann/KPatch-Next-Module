@@ -22,10 +22,18 @@ fn run() -> Result<(), String> {
         "boot-patch" => {
             let bootimage = args
                 .get(2)
-                .ok_or("Usage: kpctl boot-patch <bootimage> <flash> [kptools_args...]")?;
+                .ok_or("Usage: kpctl boot-patch <bootimage> <flash> [--both-slots] [kptools_args...]")?;
             let flash = args.get(3).map(|s| s == "true").unwrap_or(false);
-            let extra = if args.len() > 4 { &args[4..] } else { &[] };
-            patch::boot_patch(Path::new(bootimage), flash, extra, None)
+            let mut both_slots = false;
+            let mut extra = Vec::new();
+            for arg in args.iter().skip(4) {
+                if arg == "--both-slots" {
+                    both_slots = true;
+                } else {
+                    extra.push(arg.clone());
+                }
+            }
+            patch::boot_patch(Path::new(bootimage), flash, &extra, None, both_slots)
         }
         "boot-unpatch" => {
             let bootimage = args

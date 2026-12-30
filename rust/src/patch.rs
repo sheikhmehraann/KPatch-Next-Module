@@ -10,80 +10,89 @@ pub fn boot_patch(
     flash_to_device: bool,
     kptools_args: &[String],
     kpimg_override: Option<&Path>,
+    both_slots: bool,
 ) -> Result<(), String> {
     if !bootimage.exists() {
         return Err(format!("{} does not exist", bootimage.display()));
     }
 
     let kpimg = locate_kpimg(kpimg_override)?;
+    let workdir = ensure_workdir()?;
     println!("- Target partition / image: {}", bootimage.display());
     println!("- Co-kernel runtime: {}", kpimg.display());
 
-    let target_boot = Path::new("boot.img");
+    let target_boot = workdir.join("boot.img");
+    let kernel_path = workdir.join("kernel");
+    let kernel_ori = workdir.join("kernel.ori");
+    let new_boot = workdir.join("new-boot.img");
+
     if is_device_node(bootimage) {
         println!("- Dumping partition {} to {}", bootimage.display(), target_boot.display());
-        copy_stream(bootimage, target_boot)?;
+        copy_stream(bootimage, &target_boot)?;
     } else if bootimage != target_boot {
-        fs::copy(bootimage, target_boot)
+        fs::copy(bootimage, &target_boot)
             .map_err(|e| format!("failed to copy boot image: {}", e))?;
     }
 
-    if !Path::new("kernel").exists() {
+    if !kernel_path.exists() {
         println!("- Unpacking boot image via magiskboot...");
-        run_checked("magiskboot", &["unpack", "boot.img"])?;
-        if !Path::new("kernel").exists() {
+        run_checked_in(&workdir, "magiskboot", &["unpack", "boot.img"])?;
+        if !kernel_path.exists() {
             return Err("failed to unpack kernel from boot image".to_string());
         }
         println!("- Unpacked boot image successfully");
     }
 
     let cfg_out = Command::new("kptools")
+        .current_dir(&workdir)
         .args(["-i", "kernel", "-f"])
         .output()
         .map_err(|e| format!("failed to run kptools: {}", e))?;
     if String::from_utf8_lossy(&cfg_out.stdout).contains("CONFIG_KPM=y") {
-        return Err("detected built-in CONFIG_KPM=y; KPatch-Next cannot stack on built-in KPM".to_string());
+        return Err("detected built-in CONFIG_KPM=y; KPatch cannot stack on built-in KPM".to_string());
     }
 
     println!("- Kernel pre-checks complete");
 
     let info_out = Command::new("kptools")
+        .current_dir(&workdir)
         .args(["-i", "kernel", "-l"])
         .output()
         .map_err(|e| format!("failed to inspect kernel: {}", e))?;
     if String::from_utf8_lossy(&info_out.stdout).contains("patched=false") {
         println!("- Backing up original boot.img");
-        let _ = fs::copy(target_boot, "ori.img");
+        let _ = fs::copy(&target_boot, workdir.join("ori.img"));
     }
 
-    fs::rename("kernel", "kernel.ori")
+    fs::rename(&kernel_path, &kernel_ori)
         .map_err(|e| format!("failed to stage kernel.ori: {}", e))?;
 
-    println!("- Injecting KPatch-Next co-kernel into kernel image...");
+    println!("- Injecting co-kernel into kernel image...");
     let mut cmd = Command::new("kptools");
-    cmd.args(["-p", "-i", "kernel.ori", "-k"])
+    cmd.current_dir(&workdir)
+        .args(["-p", "-i", "kernel.ori", "-k"])
         .arg(&kpimg)
         .args(["-o", "kernel"])
         .args(kptools_args);
 
     let status = cmd.status().map_err(|e| format!("failed to invoke kptools: {}", e))?;
     if !status.success() {
-        let _ = fs::rename("kernel.ori", "kernel");
+        let _ = fs::rename(&kernel_ori, &kernel_path);
         return Err(format!("kptools patch failed with status {}", status));
     }
 
-    if !Path::new("kernel").exists() {
+    if !kernel_path.exists() {
         return Err("patched kernel binary not found".to_string());
     }
 
     println!("- Repacking boot image via magiskboot...");
-    run_checked("magiskboot", &["repack", "boot.img"])?;
-    if !Path::new("new-boot.img").exists() {
+    run_checked_in(&workdir, "magiskboot", &["repack", "boot.img"])?;
+    if !new_boot.exists() {
         return Err("new-boot.img not produced".to_string());
     }
     println!("- Repacked boot image successfully");
 
-    save_backup_to_downloads(Path::new("new-boot.img"));
+    save_backup_to_downloads(&new_boot);
 
     if flash_to_device && is_device_node(bootimage) {
         println!("- Preparing to flash {}", bootimage.display());
@@ -92,42 +101,57 @@ pub fn boot_patch(
             .arg(bootimage)
             .status();
 
-        flash_partition(Path::new("new-boot.img"), bootimage)?;
+        flash_partition(&new_boot, bootimage)?;
         println!("- Successfully flashed to {}", bootimage.display());
 
-        if let Some(other) = find_counterpart_slot(bootimage) {
-            if other != bootimage && is_device_node(&other) {
-                println!("- Syncing patched image to counterpart slot: {}", other.display());
-                let _ = Command::new("blockdev").arg("--setrw").arg(&other).status();
-                let _ = flash_partition(Path::new("new-boot.img"), &other);
+        if both_slots {
+            if let Some(other) = find_counterpart_slot(bootimage) {
+                if other != bootimage && is_device_node(&other) {
+                    println!("- Syncing patched image to counterpart slot: {}", other.display());
+                    let _ = Command::new("blockdev").arg("--setrw").arg(&other).status();
+                    let _ = flash_partition(&new_boot, &other);
+                }
             }
         }
         let _ = Command::new("sync").status();
-        println!("- Flash complete! Patched kernel is ready to boot.");
+        println!("- Flash complete. Patched kernel is ready to boot.");
     } else {
-        println!("- Successfully patched! Image saved to /sdcard/Download/boot_patched.img");
+        println!("- Successfully patched. Image saved to /sdcard/Download/boot_patched.img");
     }
 
     Ok(())
 }
 
 pub fn boot_unpatch(bootimage: &Path, kptools_args: &[String]) -> Result<(), String> {
+    if !bootimage.exists() {
+        return Err(format!("{} does not exist", bootimage.display()));
+    }
+
+    let workdir = ensure_workdir()?;
     println!("- Target image: {}", bootimage.display());
 
-    if !Path::new("kernel").exists() {
-        println!("- Unpacking boot image");
-        let unpacked = Command::new("kptools")
-            .arg("unpack")
-            .arg(bootimage)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !unpacked {
-            run_checked("magiskboot", &["unpack", &bootimage.to_string_lossy()])?;
+    let target_boot = workdir.join("boot.img");
+    let kernel_path = workdir.join("kernel");
+    let kernel_ori = workdir.join("kernel.ori");
+    let new_boot = workdir.join("new-boot.img");
+
+    if is_device_node(bootimage) {
+        copy_stream(bootimage, &target_boot)?;
+    } else if bootimage != target_boot {
+        fs::copy(bootimage, &target_boot)
+            .map_err(|e| format!("failed to copy boot image: {}", e))?;
+    }
+
+    if !kernel_path.exists() {
+        println!("- Unpacking boot image via magiskboot...");
+        run_checked_in(&workdir, "magiskboot", &["unpack", "boot.img"])?;
+        if !kernel_path.exists() {
+            return Err("failed to unpack kernel from boot image".to_string());
         }
     }
 
     let info_out = Command::new("kptools")
+        .current_dir(&workdir)
         .args(["-i", "kernel", "-l"])
         .output()
         .map_err(|e| format!("failed to inspect kernel: {}", e))?;
@@ -136,36 +160,38 @@ pub fn boot_unpatch(bootimage: &Path, kptools_args: &[String]) -> Result<(), Str
         return Ok(());
     }
 
-    if !Path::new("new-boot.img").exists() {
-        fs::rename("kernel", "kernel.ori")
-            .map_err(|e| format!("failed to stage kernel.ori: {}", e))?;
-        println!("- Unpatching kernel");
-        let mut cmd = Command::new("kptools");
-        cmd.args(["-u", "--image", "kernel.ori", "--out", "kernel"])
-            .args(kptools_args);
-        let status = cmd.status().map_err(|e| format!("kptools unpatch failed: {}", e))?;
-        if !status.success() {
-            return Err(format!("unpatch failed with {}", status));
-        }
+    fs::rename(&kernel_path, &kernel_ori)
+        .map_err(|e| format!("failed to stage kernel.ori: {}", e))?;
+    println!("- Unpatching kernel...");
+    let mut cmd = Command::new("kptools");
+    cmd.current_dir(&workdir)
+        .args(["-u", "--image", "kernel.ori", "--out", "kernel"])
+        .args(kptools_args);
+    let status = cmd.status().map_err(|e| format!("kptools unpatch failed: {}", e))?;
+    if !status.success() {
+        let _ = fs::rename(&kernel_ori, &kernel_path);
+        return Err(format!("unpatch failed with {}", status));
+    }
 
-        println!("- Repacking boot image");
-        let repacked = Command::new("kptools")
-            .arg("repack")
+    println!("- Repacking boot image via magiskboot...");
+    run_checked_in(&workdir, "magiskboot", &["repack", "boot.img"])?;
+    if !new_boot.exists() {
+        return Err("new-boot.img not produced".to_string());
+    }
+
+    if is_device_node(bootimage) {
+        println!("- Flashing restored boot image...");
+        let _ = Command::new("blockdev")
+            .arg("--setrw")
             .arg(bootimage)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !repacked {
-            run_checked("magiskboot", &["repack", &bootimage.to_string_lossy()])?;
-        }
+            .status();
+        flash_partition(&new_boot, bootimage)?;
+        let _ = Command::new("sync").status();
+    } else {
+        save_backup_to_downloads(&new_boot);
     }
 
-    if Path::new("new-boot.img").exists() && is_device_node(bootimage) {
-        println!("- Flashing restored boot image");
-        flash_partition(Path::new("new-boot.img"), bootimage)?;
-    }
-
-    println!("- Successfully Unpatched!");
+    println!("- Successfully unpatched.");
     Ok(())
 }
 
@@ -192,7 +218,26 @@ pub fn boot_extract(next_slot: bool) -> Result<(), String> {
         .map(|p| {
             println!("BOOTIMAGE={}", p.display());
         })
-        .ok_or_else(|| "can't find boot.img!".to_string())
+        .ok_or_else(|| "can't find boot.img".to_string())
+}
+
+fn ensure_workdir() -> Result<PathBuf, String> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    if cwd.join("kernel").exists() || cwd.join("boot.img").exists() {
+        return Ok(cwd);
+    }
+    for dir in [
+        "/data/adb/modules/KPatch-Next/tmp",
+        "/data/local/tmp/kp-next-work",
+    ] {
+        let p = PathBuf::from(dir);
+        if fs::create_dir_all(&p).is_ok() {
+            return Ok(p);
+        }
+    }
+    let tmp = std::env::temp_dir().join("kp-next-work");
+    fs::create_dir_all(&tmp).map_err(|e| format!("failed to create workdir: {}", e))?;
+    Ok(tmp)
 }
 
 fn locate_kpimg(override_path: Option<&Path>) -> Result<PathBuf, String> {
@@ -269,10 +314,20 @@ fn get_current_slot() -> Option<String> {
     if let Some(s) = getprop("ro.boot.slot_suffix") {
         return Some(s);
     }
-    let cmdline = fs::read_to_string("/proc/cmdline").ok()?;
-    for tok in cmdline.split_whitespace() {
-        if let Some(v) = tok.strip_prefix("androidboot.slot_suffix=") {
-            return Some(v.to_string());
+    if let Ok(cmdline) = fs::read_to_string("/proc/cmdline") {
+        for tok in cmdline.split_whitespace() {
+            if let Some(v) = tok.strip_prefix("androidboot.slot_suffix=") {
+                return Some(v.to_string());
+            }
+        }
+    }
+    if let Ok(out) = Command::new("bootctl").arg("get-current-slot").output() {
+        if out.status.success() {
+            match String::from_utf8_lossy(&out.stdout).trim() {
+                "0" => return Some("_a".to_string()),
+                "1" => return Some("_b".to_string()),
+                _ => {}
+            }
         }
     }
     None
@@ -295,13 +350,17 @@ fn find_counterpart_slot(bootimage: &Path) -> Option<PathBuf> {
 }
 
 fn find_block(name: &str) -> Option<PathBuf> {
-    for root in ["/dev/block/by-name", "/dev/block/bootdevice/by-name"] {
+    for root in [
+        "/dev/block/by-name",
+        "/dev/block/bootdevice/by-name",
+        "/dev/block/mapper",
+    ] {
         let candidate = Path::new(root).join(name);
         if candidate.exists() {
             return Some(candidate);
         }
     }
-    find_block_recursive(Path::new("/dev/block/platform"), name, 4)
+    find_block_recursive(Path::new("/dev/block/platform"), name, 5)
 }
 
 fn find_block_recursive(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
@@ -324,8 +383,9 @@ fn find_block_recursive(dir: &Path, name: &str, depth: usize) -> Option<PathBuf>
     None
 }
 
-fn run_checked(bin: &str, args: &[&str]) -> Result<(), String> {
+fn run_checked_in(workdir: &Path, bin: &str, args: &[&str]) -> Result<(), String> {
     let status = Command::new(bin)
+        .current_dir(workdir)
         .args(args)
         .status()
         .map_err(|e| format!("{} exec failed: {}", bin, e))?;

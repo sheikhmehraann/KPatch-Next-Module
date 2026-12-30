@@ -12,21 +12,22 @@ export const persistDir = '/data/adb/kp-next';
 export let MAX_CHUNK_SIZE = 96 * 1024;
 
 async function updateStatus() {
-    const version = await patchModule.getInstalledVersion();
+    const status = await patchModule.getInstalledStatus();
     const versionText = document.getElementById('version');
     const notInstalled = document.getElementById('not-installed');
     const working = document.getElementById('working');
     const installedOnly = document.querySelectorAll('.installed-only');
-    if (version) {
-        versionText.textContent = version;
+    if (status) {
+        const modeLabel = status.hello === 'hello2026' ? 'KPatch-Next' : 'KernelPatch';
+        versionText.textContent = `${modeLabel} ${status.version}`;
         kpmModule.refreshKpmList();
-        initRehook();
+        initRehook(status.hello);
         installedOnly.forEach(el => el.removeAttribute('hidden'));
     } else {
         installedOnly.forEach(el => el.setAttribute('hidden', ''));
     }
-    notInstalled.classList.toggle('hidden', version);
-    working.classList.toggle('hidden', !version);
+    notInstalled.classList.toggle('hidden', Boolean(status));
+    working.classList.toggle('hidden', !status);
 }
 
 export function escapeShell(cmd) {
@@ -54,10 +55,15 @@ async function reboot(reason = "") {
     exec(`/system/bin/svc power reboot ${reason} || /system/bin/reboot ${reason}`);
 }
 
-async function initRehook() {
+async function initRehook(helloMode) {
     const rehook = document.getElementById('rehook');
     const rehookRipple = rehook.querySelector('md-ripple');
     const rehookSwitch = rehook.querySelector('md-switch');
+    if (helloMode !== 'hello2026') {
+        rehook.style.display = 'none';
+        return;
+    }
+    rehook.style.display = '';
     const isEnabled = await updateRehookStatus();
     if (isEnabled === null) {
         rehookRipple.disabled = true;
